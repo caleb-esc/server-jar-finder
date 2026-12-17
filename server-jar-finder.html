@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Server Jar Finder</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #e4e9e1;
+    --panel: #f3f5f0;
+    --ink: #1b2a22;
+    --muted: #55655b;
+    --line: #c3cdc2;
+    --accent: #0c7c80;
+    --accent-ink: #ffffff;
+    --warn: #9b3a1c;
+    --display: "Bricolage Grotesque", "Trebuchet MS", system-ui, sans-serif;
+    --body: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    /* one colour per loader, like rock layers */
+    --c-vanilla: #8c8f86;
+    --c-paper: #b9a27a;
+    --c-purpur: #9a79b5;
+    --c-folia: #6fa58a;
+    --c-fabric: #c9b79a;
+    --c-forge: #7d8fa8;
+    --c-neoforge: #d28a4b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #121a15;
+      --panel: #1a251e;
+      --ink: #e3ebe4;
+      --muted: #96a89b;
+      --line: #2f3f35;
+      --accent: #3cc4c8;
+      --accent-ink: #062a2b;
+      --warn: #f0a07f;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font: 16px/1.5 var(--body);
+    -webkit-font-smoothing: antialiased;
+  }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 40px 20px 64px; }
+  header { margin-bottom: 36px; }
+  h1 {
+    font: 800 clamp(2.4rem, 6vw, 4rem)/0.98 var(--display);
+    letter-spacing: -0.03em;
+    margin: 0 0 12px;
+  }
+  header p { margin: 0; max-width: 56ch; color: var(--muted); font-size: 1.05rem; }
+
+  .grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 28px; align-items: start; }
+  @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+
+  h2 { font: 700 1.15rem/1.2 var(--display); margin: 0 0 12px; letter-spacing: -0.01em; }
+  section + section { margin-top: 32px; }
+
+  /* loader strata */
+  .strata { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--panel); }
+  .layer {
+    --c: var(--c-vanilla);
+    display: grid; grid-template-columns: 14px 1fr; align-items: stretch;
+    background: none; border: 0; border-bottom: 1px solid var(--line);
+    color: inherit; font: inherit; text-align: left; cursor: pointer; padding: 0;
+  }
+  .layer:last-child { border-bottom: 0; }
+  .layer .strip { background: var(--c); }
+  .layer .body { padding: 12px 16px; display: flex; justify-content: space-between; gap: 16px; align-items: baseline; flex-wrap: wrap; }
+  .layer .name { font: 700 1.05rem var(--display); }
+  .layer .desc { color: var(--muted); font-size: 0.9rem; }
+  .layer:hover .body { background: color-mix(in srgb, var(--c) 14%, transparent); }
+  .layer[aria-checked="true"] .body { background: color-mix(in srgb, var(--c) 26%, transparent); }
+  .layer[aria-checked="true"] .strip { width: 14px; box-shadow: inset -4px 0 0 rgba(0,0,0,.25); }
+
+  /* version picker */
+  .tools { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+  input[type="search"] {
+    font: inherit; color: inherit; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; min-width: 200px; flex: 1 1 200px;
+  }
+  label.check { display: inline-flex; gap: 8px; align-items: center; color: var(--muted); font-size: 0.92rem; cursor: pointer; }
+  label.check input { accent-color: var(--accent); width: 16px; height: 16px; }
+  .versions {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px;
+    max-height: 340px; overflow-y: auto; padding: 4px 4px 4px 0;
+  }
+  .chip {
+    font: 500 0.95rem var(--mono); color: inherit; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 8px; padding: 8px 6px; cursor: pointer; text-align: center;
+  }
+  .chip:hover { border-color: var(--accent); }
+  .chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .note { color: var(--muted); font-size: 0.92rem; padding: 12px 0; }
+  .note.err { color: var(--warn); }
+
+  /* result */
+  .result {
+    position: sticky; top: 20px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 20px;
+  }
+  .result h2 { margin-bottom: 14px; }
+  .empty { color: var(--muted); margin: 0; }
+  .file { font: 600 1rem/1.3 var(--mono); word-break: break-all; margin: 0 0 14px; }
+  dl { margin: 0 0 16px; display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 0.92rem; }
+  dt { color: var(--muted); }
+  dd { margin: 0; word-break: break-all; }
+  .btn {
+    display: block; width: 100%; text-align: center; text-decoration: none;
+    font: 700 1rem var(--body); padding: 13px 16px; border-radius: 8px; border: 0; cursor: pointer;
+    background: var(--accent); color: var(--accent-ink);
+  }
+  .btn:hover { filter: brightness(1.08); }
+  .btn.secondary { background: transparent; color: var(--ink); border: 1px solid var(--line); margin-top: 8px; font-weight: 600; }
+  .status { font-size: 0.9rem; color: var(--muted); margin: 10px 0 0; min-height: 1.4em; }
+  .hint { background: color-mix(in srgb, var(--c-neoforge) 16%, transparent); border-radius: 8px; padding: 10px 12px; font-size: 0.88rem; margin: 0 0 16px; }
+  details { margin-top: 16px; font-size: 0.9rem; }
+  summary { cursor: pointer; color: var(--muted); }
+  pre {
+    font: 0.82rem/1.5 var(--mono); background: var(--bg); border: 1px solid var(--line);
+    border-radius: 8px; padding: 10px; overflow-x: auto; margin: 8px 0 0; white-space: pre-wrap; word-break: break-all;
+  }
+  .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: s .8s linear infinite; vertical-align: -2px; margin-right: 8px; }
+  @keyframes s { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 3s; } }
+  footer { margin-top: 40px; color: var(--muted); font-size: 0.88rem; max-width: 70ch; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Server Jar Finder</h1>
+    <p>Choose your server software and Minecraft version. The latest matching jar is looked up from the official sources and downloads straight away.</p>
+  </header>
+
+  <div class="grid">
+    <div>
+      <section aria-labelledby="h-loader">
+        <h2 id="h-loader">Server software</h2>
+        <div class="strata" role="radiogroup" aria-labelledby="h-loader" id="loaders"></div>
+      </section>
+
+      <section aria-labelledby="h-version">
+        <h2 id="h-version">Minecraft version</h2>
+        <div class="tools">
+          <input type="search" id="filter" placeholder="Filter, e.g. 1.20" aria-label="Filter versions" autocomplete="off">
+          <label class="check"><input type="checkbox" id="snaps"> Include snapshots</label>
+        </div>
+        <div id="versions" class="versions" aria-live="polite"></div>
+        <div id="vnote" class="note"></div>
+      </section>
+    </div>
+
+    <aside class="result" aria-live="polite">
+      <h2>Your jar</h2>
+      <div id="result"><p class="empty">Pick a version and the download starts here.</p></div>
+      <label class="check" style="margin-top:16px"><input type="checkbox" id="auto" checked> Download as soon as I pick a version</label>
+    </aside>
+  </div>
+
+  <footer>
+    Spigot and CraftBukkit can't be downloaded directly because their licence requires you to build them with BuildTools. Paper runs the same plugins and is a drop-in replacement. Forge and NeoForge give you an installer jar: run it once with <code>java -jar &lt;file&gt; --installServer</code>.
+  </footer>
+</div>
+
+<script>
+"use strict";
+
+/* ---------- helpers ---------- */
+const $ = (s) => document.querySelector(s);
+const isRelease = (v) => /^\d+\.\d+(\.\d+)?$/.test(v);
+const keyOf = (v) => v.split(/[.\-]/).map((n) => parseInt(n, 10) || 0);
+function cmpDesc(a, b) {
+  const x = keyOf(a), y = keyOf(b);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const d = (y[i] || 0) - (x[i] || 0);
+    if (d) return d;
+  }
+  return 0;
+}
+async function getJSON(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`${new URL(url).hostname} answered ${r.status}`);
+  return r.json();
+}
+const fmtSize = (n) => (n ? (n / 1048576).toFixed(1) + " MB" : "");
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const cache = {};
+const once = (key, fn) => (cache[key] ??= fn().catch((e) => { delete cache[key]; throw e; }));
+
+/* ---------- providers ----------
+   listVersions() -> [{id, release}]
+   resolve(id)    -> {url, filename, build?, size?, sha256?, note?}            */
+
+// PaperMC family (Paper, Folia): new "Fill" API first, old v2 API as fallback
+function papermc(project) {
+  const fill = "https://fill.papermc.io/v3/projects/" + project;
+  const v2 = "https://api.papermc.io/v2/projects/" + project;
+  return {
+    async listVersions() {
+      let list;
+      try {
+        const d = await once(project + "-v3", () => getJSON(fill));
+        list = Object.values(d.versions).flat();
+      } catch {
+        const d = await once(project + "-v2", () => getJSON(v2));
+        list = d.versions;
+      }
+      return list.sort(cmpDesc).map((id) => ({ id, release: isRelease(id) }));
+    },
+    async resolve(id) {
+      try {
+        let b;
+        try { b = await getJSON(`${fill}/versions/${id}/builds/latest`); }
+        catch { const all = await getJSON(`${fill}/versions/${id}/builds`); b = all[0]; }
+        const dl = b.downloads["server:default"];
+        return { url: dl.url, filename: dl.name, build: "#" + b.id + (b.channel ? " (" + b.channel.toLowerCase() + ")" : ""), size: dl.size, sha256: dl.checksums && dl.checksums.sha256 };
+      } catch {
+        const d = await getJSON(`${v2}/versions/${id}/builds`);
+        const b = d.builds[d.builds.length - 1];
+        const dl = b.downloads.application;
+        return { url: `${v2}/versions/${id}/builds/${b.build}/downloads/${dl.name}`, filename: dl.name, build: "#" + b.build, sha256: dl.sha256 };
+      }
+    },
+  };
+}
+
+const PROVIDERS = {
+  vanilla: {
+    name: "Vanilla", desc: "Mojang's own server", color: "--c-vanilla",
+    async listVersions() {
+      const m = await once("mojang", () => getJSON("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"));
+      return m.versions.map((v) => ({ id: v.id, release: v.type === "release", url: v.url }));
+    },
+    async resolve(id) {
+      const m = await once("mojang", () => getJSON("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"));
+      const entry = m.versions.find((v) => v.id === id);
+      const meta = await getJSON(entry.url);
+      const s = meta.downloads && meta.downloads.server;
+      if (!s) throw new Error("Mojang published no server jar for " + id + ".");
+      return { url: s.url, filename: `minecraft_server.${id}.jar`, size: s.size, sha1: s.sha1 };
+    },
+  },
+  paper: Object.assign({ name: "Paper", desc: "Fast, runs Bukkit and Spigot plugins", color: "--c-paper" }, papermc("paper")),
+  purpur: {
+    name: "Purpur", desc: "Paper fork with extra gameplay options", color: "--c-purpur",
+    async listVersions() {
+      const d = await once("purpur", () => getJSON("https://api.purpurmc.org/v2/purpur"));
+      return d.versions.slice().sort(cmpDesc).map((id) => ({ id, release: isRelease(id) }));
+    },
+    async resolve(id) {
+      const d = await getJSON("https://api.purpurmc.org/v2/purpur/" + id);
+      const b = d.builds.latest;
+      return { url: `https://api.purpurmc.org/v2/purpur/${id}/${b}/download`, filename: `purpur-${id}-${b}.jar`, build: "#" + b };
+    },
+  },
+  folia: Object.assign({ name: "Folia", desc: "Paper fork that splits the world across threads", color: "--c-folia",
+    hint: "Folia is not compatible with most plugins. Only plugins marked Folia-supported will load." }, papermc("folia")),
+  fabric: {
+    name: "Fabric", desc: "Lightweight mod loader", color: "--c-fabric",
+    async listVersions() {
+      const g = await once("fabric-games", () => getJSON("https://meta.fabricmc.net/v2/versions/game"));
+      return g.map((v) => ({ id: v.version, release: v.stable }));
+    },
+    async resolve(id) {
+      const [loaders, installers] = await Promise.all([
+        once("fabric-loaders", () => getJSON("https://meta.fabricmc.net/v2/versions/loader")),
+        once("fabric-installers", () => getJSON("https://meta.fabricmc.net/v2/versions/installer")),
+      ]);
+      const l = (loaders.find((x) => x.stable) || loaders[0]).version;
+      const i = (installers.find((x) => x.stable) || installers[0]).version;
+      return {
+        url: `https://meta.fabricmc.net/v2/versions/loader/${encodeURIComponent(id)}/${l}/${i}/server/jar`,
+        filename: `fabric-server-mc.${id}-loader.${l}-launcher.${i}.jar`,
+        build: "loader " + l,
+      };
+    },
+  },
+  forge: {
+    name: "Forge", desc: "Classic mod loader", color: "--c-forge",
+    hint: "This is an installer. Run it once with java -jar <file> --installServer.",
+    async listVersions() {
+      const d = await once("forge", () => getJSON("https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json"));
+      const set = new Set(Object.keys(d.promos).map((k) => k.replace(/-(latest|recommended)$/, "")));
+      return [...set].sort(cmpDesc).map((id) => ({ id, release: true }));
+    },
+    async resolve(id) {
+      const d = await once("forge", () => getJSON("https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json"));
+      const rec = d.promos[id + "-recommended"], lat = d.promos[id + "-latest"];
+      const f = rec || lat;
+      const full = `${id}-${f}`;
+      return {
+        url: `https://maven.minecraftforge.net/net/minecraftforge/forge/${full}/forge-${full}-installer.jar`,
+        filename: `forge-${full}-installer.jar`,
+        build: f + (rec ? " (recommended)" : " (latest)"),
+      };
+    },
+  },
+  neoforge: {
+    name: "NeoForge", desc: "Modern successor to Forge", color: "--c-neoforge",
+    hint: "This is an installer. Run it once with java -jar <file> --installServer.",
+    // NeoForge 21.1.x targets Minecraft 1.21.1, 20.4.x targets 1.20.4, and x.0.y targets 1.x
+    mcOf(v) {
+      const m = /^(\d+)\.(\d+)\./.exec(v);
+      if (!m || +m[1] < 20 || +m[1] > 25) return null;
+      return m[2] === "0" ? "1." + m[1] : `1.${m[1]}.${m[2]}`;
+    },
+    async all() {
+      const d = await once("neoforge", () => getJSON("https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge"));
+      return d.versions;
+    },
+    async listVersions() {
+      const list = await this.all();
+      const set = new Set(list.map((v) => this.mcOf(v)).filter(Boolean));
+      return [...set].sort(cmpDesc).map((id) => ({ id, release: true }));
+    },
+    async resolve(id) {
+      const list = (await this.all()).filter((v) => this.mcOf(v) === id && !/-(beta|alpha)/.test(v));
+      const pool = list.length ? list : (await this.all()).filter((v) => this.mcOf(v) === id);
+      const v = pool.sort(cmpDesc)[0];
+      return {
+        url: `https://maven.neoforged.net/releases/net/neoforged/neoforge/${v}/neoforge-${v}-installer.jar`,
+        filename: `neoforge-${v}-installer.jar`, build: v,
+      };
+    },
+  },
+};
+
+/* ---------- state + UI ---------- */
+const state = { loader: "paper", versions: [], version: null, ticket: 0 };
+const loadersEl = $("#loaders");
+
+Object.entries(PROVIDERS).forEach(([key, p]) => {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "layer";
+  b.setAttribute("role", "radio");
+  b.dataset.key = key;
+  b.style.setProperty("--c", `var(${p.color})`);
+  b.innerHTML = `<span class="strip"></span><span class="body"><span class="name">${esc(p.name)}</span><span class="desc">${esc(p.desc)}</span></span>`;
+  b.addEventListener("click", () => selectLoader(key));
+  loadersEl.appendChild(b);
+});
+
+function markLoader() {
+  loadersEl.querySelectorAll(".layer").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.key === state.loader)));
+}
+
+async function selectLoader(key) {
+  state.loader = key;
+  state.version = null;
+  state.versions = [];
+  markLoader();
+  $("#filter").value = "";
+  $("#result").innerHTML = '<p class="empty">Pick a version and the download starts here.</p>';
+  $("#versions").innerHTML = "";
+  setNote('<span class="spin"></span>Loading versions…');
+  const my = ++state.ticket;
+  try {
+    const list = await PROVIDERS[key].listVersions();
+    if (my !== state.ticket) return;
+    state.versions = list;
+    renderVersions();
+  } catch (e) {
+    if (my !== state.ticket) return;
+    setNote(`Couldn't load the version list for ${PROVIDERS[key].name}. ${esc(e.message)}. Check your connection and try again.`, true);
+  }
+}
+
+function setNote(html, err) {
+  const n = $("#vnote");
+  n.className = "note" + (err ? " err" : "");
+  n.innerHTML = html;
+}
+
+function renderVersions() {
+  const q = $("#filter").value.trim().toLowerCase();
+  const snaps = $("#snaps").checked;
+  const shown = state.versions.filter((v) => (snaps || v.release) && v.id.toLowerCase().includes(q));
+  const box = $("#versions");
+  box.innerHTML = "";
+  shown.forEach((v) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "chip";
+    b.textContent = v.id;
+    b.setAttribute("aria-pressed", String(v.id === state.version));
+    b.addEventListener("click", () => selectVersion(v.id));
+    box.appendChild(b);
+  });
+  setNote(shown.length ? "" : "No versions match. Clear the filter or include snapshots.");
+}
+
+async function selectVersion(id) {
+  state.version = id;
+  renderVersions();
+  const p = PROVIDERS[state.loader];
+  const my = ++state.ticket;
+  $("#result").innerHTML = `<p class="empty"><span class="spin"></span>Finding the ${esc(p.name)} jar for ${esc(id)}…</p>`;
+  try {
+    const r = await p.resolve(id);
+    if (my !== state.ticket) return;
+    showResult(p, id, r);
+    if ($("#auto").checked) startDownload(r, true);
+  } catch (e) {
+    if (my !== state.ticket) return;
+    $("#result").innerHTML = `<p class="note err">No ${esc(p.name)} jar found for ${esc(id)}. ${esc(e.message)}. Try a different version.</p>`;
+  }
+}
+
+function showResult(p, id, r) {
+  const rows = [["Software", p.name], ["Minecraft", id]];
+  if (r.build) rows.push(["Build", r.build]);
+  if (r.size) rows.push(["Size", fmtSize(r.size)]);
+  const sum = r.sha256 ? ["SHA-256", r.sha256] : r.sha1 ? ["SHA-1", r.sha1] : null;
+  if (sum) rows.push(sum);
+  const cmd = `curl -L -o "${r.filename}" "${r.url}"`;
+  $("#result").innerHTML = `
+    <p class="file">${esc(r.filename)}</p>
+    ${p.hint ? `<p class="hint">${esc(p.hint)}</p>` : ""}
+    <dl>${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
+    <button class="btn" id="dl" type="button">Download jar</button>
+    <button class="btn secondary" id="copy" type="button">Copy curl command</button>
+    <p class="status" id="status"></p>
+    <details><summary>Direct link</summary><pre>${esc(r.url)}</pre></details>`;
+  $("#dl").addEventListener("click", () => startDownload(r, false));
+  $("#copy").addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(cmd); $("#status").textContent = "Command copied."; }
+    catch { $("#status").textContent = "Copy failed. Select the direct link below instead."; }
+  });
+}
+
+function startDownload(r, auto) {
+  const a = document.createElement("a");
+  a.href = r.url;
+  a.download = r.filename;
+  a.rel = "noopener";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  const s = $("#status");
+  if (s) s.textContent = auto
+    ? "Download started. If nothing happened, press Download jar."
+    : "Download started.";
+}
+
+$("#filter").addEventListener("input", renderVersions);
+$("#snaps").addEventListener("change", renderVersions);
+selectLoader("paper");
+</script>
+</body>
+</html>
